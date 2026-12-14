@@ -1,0 +1,40 @@
+[project]
+name = "winebench"
+version = "0.1.0"
+description = "Reproducible benchmark of wine-quality classifiers with a leakage audit and a static HTML report."
+authors = [
+    { name = "mauposad" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "jinja2>=3.1.6",
+    "numpy>=2.5.5",
+    "polars>=2.2.0",
+    "scikit-learn>=1.10.0",
+    "tensorflow>=2.18",
+]
+
+[project.scripts]
+winebench = "winebench:main"
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::UserWarning", "ignore::DeprecationWarning"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]  # long SVG/f-string lines; formatter handles the rest

@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wine Quality Benchmarking: reproduction, leakage audit and model benchmark</title>
+<meta name="description" content="A reproducible benchmark of eight classifiers on the UCI Wine Quality data, with an audit that finds 20% train/test leakage in the original analysis.">
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #ec4647; --muted: #a8a8a8;
+  --s1-wash: rgba(37,125,224,0.22); --cell-empty: #f4f4f4;
+  --good: #006c10; --code-bg: #f2f2f2; --accent-wash: #eef5fd;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #eb6263; --muted: #6b6b6b;
+    --s1-wash: rgba(51,140,237,0.30); --cell-empty: #222222;
+    --good: #53c556; --code-bg: #222222; --accent-wash: #15253a;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--page); color: var(--ink);
+  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+a { color: var(--s1); }
+.wrap { max-width: 980px; margin: 0 auto; padding: 0 20px; }
+header.hero { padding: 56px 0 28px; }
+.eyebrow { color: var(--ink-2); font-size: 14px; letter-spacing: .02em; margin: 0 0 8px; }
+h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.15; margin: 0 0 14px; letter-spacing: -.01em; }
+.lede { font-size: 19px; color: var(--ink); max-width: 760px; margin: 0 0 20px; }
+.links { display: flex; gap: 10px; flex-wrap: wrap; }
+.btn {
+  display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--ink);
+  text-decoration: none; font-size: 14px; font-weight: 500;
+}
+.btn.primary { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+nav.toc {
+  position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--page) 92%, transparent);
+  backdrop-filter: blur(6px); border-bottom: 1px solid var(--border);
+}
+nav.toc .wrap { display: flex; gap: 18px; overflow-x: auto; padding-top: 10px; padding-bottom: 10px; font-size: 14px; }
+nav.toc a { color: var(--ink-2); text-decoration: none; white-space: nowrap; }
+nav.toc a:hover { color: var(--ink); }
+section { padding: 40px 0 8px; }
+h2 { font-size: 26px; margin: 0 0 6px; letter-spacing: -.01em; }
+h3 { font-size: 18px; margin: 28px 0 6px; }
+.sub { color: var(--ink-2); margin: 0 0 18px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 8px 0 8px; }
+.tile { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+.tile .label { color: var(--ink-2); font-size: 14px; }
+.tile .value { font-size: 34px; font-weight: 600; line-height: 1.2; margin: 4px 0 2px; }
+.tile .note { color: var(--ink-2); font-size: 13px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin: 14px 0; }
+.card h4 { margin: 0 0 2px; font-size: 15px; }
+.card .caption { color: var(--ink-2); font-size: 13px; margin: 0 0 10px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 14px; }
+.takeaways { padding-left: 20px; margin: 10px 0; }
+.takeaways li { margin: 6px 0; }
+.callout { border-left: 3px solid var(--s1); background: var(--accent-wash); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 14px 0; }
+.chart { width: 100%; height: auto; display: block; }
+.chart .grid { stroke: var(--grid); stroke-width: 1; }
+.chart .axis { stroke: var(--axis); stroke-width: 1; }
+.chart .ref { stroke: var(--ink-2); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.chart .whisker { stroke: var(--ink); stroke-width: 1.5; opacity: .55; }
+.chart .tick { fill: var(--ink-2); font-variant-numeric: tabular-nums; }
+.chart .axis-title { fill: var(--ink-2); font-size: 12px; }
+.chart .label { fill: var(--ink); }
+.chart .val { fill: var(--ink); font-variant-numeric: tabular-nums; font-size: 12px; }
+.chart .s1 { fill: var(--s1); } .chart .s2 { fill: var(--s2); } .chart .s3 { fill: var(--s3); }
+.chart .s4 { fill: var(--s4); } .chart .s-muted { fill: var(--muted); }
+.chart .s1-wash { fill: var(--s1-wash); }
+.chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .s1-stroke { stroke: var(--s1); } .chart .s2-stroke { stroke: var(--s2); }
+.chart .dot { stroke: var(--surface); stroke-width: 2; }
+.chart .hit { fill: transparent; }
+.chart path:hover, .chart rect:hover, .chart circle.dot:hover { opacity: .82; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); margin: 2px 0 8px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.sw.s1 { background: var(--s1); } .sw.s2 { background: var(--s2); } .sw.s3 { background: var(--s3); }
+.sw.s4 { background: var(--s4); } .sw.s-muted { background: var(--muted); }
+.sw.ref { width: 16px; height: 0; border-top: 1.5px dashed var(--ink-2); border-radius: 0; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--ink-2); font-weight: 500; font-size: 13px; }
+td.best { font-weight: 700; }
+.tablewrap { overflow-x: auto; }
+.tag { font-size: 11px; color: var(--ink-2); border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; margin-left: 6px; white-space: nowrap; }
+.ok { color: var(--good); font-weight: 600; }
+details { margin: 8px 0; }
+summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
+pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; }
+pre { background: var(--code-bg); padding: 14px 16px; border-radius: 10px; overflow-x: auto; line-height: 1.5; }
+code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+pre code { background: none; padding: 0; }
+.fixes { display: grid; gap: 12px; }
+.fix { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 18px; }
+.fix .was { color: var(--ink-2); font-size: 14px; margin: 0 0 6px; }
+.fix .was::before { content: "Original claim: "; font-weight: 600; }
+.fix p { margin: 0; }
+.pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.pill { background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; font-size: 13px; }
+footer { color: var(--ink-2); font-size: 13px; padding: 40px 0 60px; border-top: 1px solid var(--border); margin-top: 40px; }
+@media print { nav.toc { display: none; } .card, .tile { break-inside: avoid; } }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <p class="eyebrow">Machine-learning case study · Python, scikit-learn, TensorFlow · by <a href="{{ author.github }}">@{{ author.handle }}</a></p>
+    <h1>Wine quality benchmarking</h1>
+    <p class="lede">
+      I turned a one-off classroom notebook into a reproducible benchmark. Rebuilding it exposed a flaw:
+      <strong>{{ pct(leak.n_test_seen / leak.n_test, 0) }} of the test set were exact copies of training wines</strong>,
+      which inflated the headline accuracy. This page reproduces the original result, measures the leak, and
+      re-benchmarks {{ models | length }} models under an evaluation that doesn't leak.
+    </p>
+    <div class="links">
+      <a class="btn primary" href="{{ repo_url }}">View the code on GitHub</a>
+      <a class="btn" href="#reproduce">Reproduce in one command</a>
+    </div>
+  </div>
+</header>
+
+<nav class="toc" aria-label="Sections">
+  <div class="wrap">
+    <a href="#summary">Summary</a>
+    <a href="#data">Data</a>
+    <a href="#reproduction">Reproduction</a>
+    <a href="#leakage">Leakage audit</a>
+    <a href="#benchmark">Benchmark</a>
+    <a href="#errors">Errors</a>
+    <a href="#lessons">Lessons</a>
+    <a href="#reproduce">Run it</a>
+  </div>
+</nav>
+
+<main class="wrap">
+
+<section id="summary">
+  <h2>The 30-second version</h2>
+  <p class="sub">Predict a wine's sensory quality score (3–9) from 11 lab measurements and its colour.</p>
+  <div class="tiles">
+    <div class="tile">
+      <div class="label">Original result reproduced</div>
+      <div class="value">{{ pct(rep.models.rf_original.metrics.accuracy) }}</div>
+      <div class="note">Random forest, exact match to the notebook's {{ pct(rep.models.rf_original.reported.accuracy, 2) }}</div>
+    </div>
+    <div class="tile">
+      <div class="label">Test rows leaked from training</div>
+      <div class="value">{{ "{:,}".format(leak.n_test_seen) }}</div>
+      <div class="note">of {{ "{:,}".format(leak.n_test) }}; scored {{ pct(leak.acc_seen, 0) }} vs {{ pct(leak.acc_unseen, 0) }} on unseen wines</div>
+    </div>
+    <div class="tile">
+      <div class="label">Best accuracy without leakage</div>
+      <div class="value">{{ pct(best.mean.accuracy) }}</div>
+      <div class="note">{{ best.name }}, {{ bench.protocol.n_splits }}-fold CV × {{ bench.protocol.n_repeats }}</div>
+    </div>
+    <div class="tile">
+      <div class="label">Majority-class baseline</div>
+      <div class="value">{{ pct(baseline_acc) }}</div>
+      <div class="note">Always guess "6": the bar every model has to clear</div>
+    </div>
+  </div>
+  <ul class="takeaways">
+    <li><strong>Reproducible end to end.</strong> A single command downloads the public UCI data, verifies checksums, retrains everything and regenerates this page. The original random forest's accuracy and first five predictions match the notebook exactly.</li>
+    <li><strong>Found and quantified leakage.</strong> {{ "{:,}".format(data.n_duplicates) }} of {{ "{:,}".format(data.n_rows) }} rows are exact duplicates. The random forest memorised them and got {{ pct(leak.acc_seen, 0) }} on leaked rows, but only {{ pct(leak.acc_unseen) }} on new wines.</li>
+    <li><strong>An evaluation that holds up.</strong> Every model is scored with de-duplicated, stratified, repeated K-fold CV, using metrics that respect class imbalance (macro F1) and the ordinal scale (quadratic weighted kappa, ±1 accuracy).</li>
+    <li><strong>Result.</strong> {{ best.name }} is the most accurate model ({{ pct(best.mean.accuracy) }}){% if best_f1.name == best.name %} and also has the best macro F1 ({{ "%.3f" | format(best_f1.mean.macro_f1) }}){% else %}, {{ best_f1.name }} has the best macro F1 ({{ "%.3f" | format(best_f1.mean.macro_f1) }}){% endif %}{% if best_qwk.name == best.name %}, as well as the best kappa{% else %}, while {{ best_qwk.name }} has the best kappa ({{ "%.3f" | format(best_qwk.mean.qwk) }}){% endif %}. Simply standardising the inputs lifts the original network from {{ pct(models.nn_original.mean.accuracy) }} to {{ pct(models.nn_scaled.mean.accuracy) }}.</li>
+  </ul>
+  <div class="pills" aria-label="Skills demonstrated">
+    <span class="pill">Reproducible ML pipelines</span><span class="pill">Data-leakage detection</span>
+    <span class="pill">Cross-validation design</span><span class="pill">Imbalanced &amp; ordinal metrics</span>
+    <span class="pill">scikit-learn</span><span class="pill">TensorFlow / Keras</span><span class="pill">Polars</span>
+    <span class="pill">Packaging with uv</span><span class="pill">pytest + GitHub Actions</span><span class="pill">Data visualisation</span>
+  </div>
+</section>
+
+<section id="data">
+  <h2>The data</h2>
+  <p class="sub">
+    UCI <em>Wine Quality</em> (Cortez et al., 2009): {{ "{:,}".format(data.n_rows) }} Portuguese <em>vinho verde</em> wines
+    ({{ "{:,}".format(data.n_white) }} white, {{ "{:,}".format(data.n_red) }} red), each with {{ data.n_features }} physicochemical
+    measurements and a median expert score from 0 to 10. Only scores 3–9 occur.
+  </p>
+  <div class="card">
+    <h4>Most wines are average</h4>
+    <p class="caption">Scores 5 and 6 cover {{ pct((data.quality_counts['5'] + data.quality_counts['6']) / data.n_rows, 0) }} of wines; score 9 has only {{ data.quality_counts['9'] }} examples. Accuracy alone will flatter any model that predicts the middle.</p>
+    <div class="legend"><span><i class="sw s1"></i>White</span><span><i class="sw s2"></i>Red</span></div>
+    {{ chart.quality | safe }}
+    <details><summary>Table view</summary>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Quality</th>{% for q in range(3, 10) %}<th>{{ q }}</th>{% endfor %}</tr></thead>
+        <tbody>
+          {% for colour in ["white", "red"] %}
+          <tr><td>{{ colour | capitalize }}</td>
+            {% for q in range(3, 10) %}{% set ns = namespace(n=0) %}{% for d in data.quality_by_colour %}{% if d.category == colour and d.quality == q %}{% set ns.n = d.n %}{% endif %}{% endfor %}<td>{{ "{:,}".format(ns.n) }}</td>{% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table></div>
+    </details>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <h4>Alcohol is the strongest single signal</h4>
+      <p class="caption">From score 5 up, median alcohol rises steadily with quality. Dot is the median and the bar spans the middle 50%.</p>
+      {{ chart.alcohol | safe }}
+    </div>
+    <div class="card">
+      <h4>Most features are only weakly linear</h4>
+      <p class="caption">Correlation of each feature with quality. Blue is positive, red is negative. No single measurement explains much of the score on its own.</p>
+      <div class="legend"><span><i class="sw s1"></i>Positive</span><span><i class="sw s4"></i>Negative</span></div>
+      {{ chart.corr | safe }}
+    </div>
+  </div>
+</section>
+
+<section id="reproduction">
+  <h2>1 · Reproducing the original notebook</h2>
+  <p class="sub">
+    The notebook made a single random 50/50 split (seed 1693) and trained a Keras network and a random forest.
+    I rebuilt its input file from the public CSVs (white rows first, then red, as the original did) and re-ran both
+    models through the package code.
+  </p>
+  <div class="card tablewrap">
+    <table>
+      <thead><tr><th>Model</th><th>Notebook accuracy</th><th>Reproduced</th><th>First 5 predictions (notebook)</th><th>Reproduced</th><th>Match</th></tr></thead>
+      <tbody>
+      {% for key in ["rf_original", "nn_original"] %}{% set m = rep.models[key] %}
+        <tr>
+          <td>{{ m.name }}</td>
+          <td>{{ "%.4f" | format(m.reported.accuracy) }}</td>
+          <td>{{ "%.4f" | format(m.metrics.accuracy) }}</td>
+          <td>{{ m.reported.first5_pred | join(" ") }}</td>
+          <td>{{ m.first5_pred | join(" ") }}</td>
+          <td>{% if "%.4f" | format(m.metrics.accuracy) == "%.4f" | format(m.reported.accuracy) %}<span class="ok">✓ exact</span>{% else %}within {{ "%.1f" | format((m.metrics.accuracy - m.reported.accuracy) | abs * 100) }} pts{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="caption" style="margin-top:10px">True labels of the first five test wines: {{ rep.first5_true | join(" ") }} (same as the notebook, which confirms the split is identical).
+      The random forest is deterministic given the seed, so it matches exactly. Neural-network training varies slightly across TensorFlow versions and hardware even with fixed seeds, so it lands close to the original but not on it.</p>
+  </div>
+  <div class="card">
+    <h4>The original network stops learning early</h4>
+    <p class="caption">With raw, unscaled inputs (total sulfur dioxide runs to ~440 while density sits near 1.0), the tanh layer saturates and validation loss flattens.</p>
+    <div class="legend"><span><i class="sw s1"></i>Training loss</span><span><i class="sw s2"></i>Validation loss</span></div>
+    {{ chart.nn_curve | safe }}
+  </div>
+</section>
+
+<section id="leakage">
+  <h2>2 · Leakage audit: the original split overstates accuracy</h2>
+  <p class="sub">
+    The UCI files contain {{ "{:,}".format(data.n_duplicates) }} exact duplicate rows ({{ pct(data.n_duplicates / data.n_rows, 0) }} of the data).
+    A random split puts copies of the same wine on both sides, so a model can score well by memorising instead of generalising.
+  </p>
+  <div class="card">
+    <h4>Perfect on the leaked wines, much weaker on new ones</h4>
+    <p class="caption">Same trained random forest, with test accuracy split by whether an identical wine appeared in training.</p>
+    {{ chart.leak | safe }}
+    <details><summary>Table view</summary>
+      <table>
+        <thead><tr><th>Test subset</th><th>Rows</th><th>Accuracy</th></tr></thead>
+        <tbody>
+          <tr><td>Seen in training (duplicates)</td><td>{{ "{:,}".format(leak.n_test_seen) }}</td><td>{{ pct(leak.acc_seen) }}</td></tr>
+          <tr><td>All test wines (as reported)</td><td>{{ "{:,}".format(leak.n_test) }}</td><td>{{ pct(leak.acc_all) }}</td></tr>
+          <tr><td>Never seen</td><td>{{ "{:,}".format(leak.n_test - leak.n_test_seen) }}</td><td>{{ pct(leak.acc_unseen) }}</td></tr>
+          <tr><td>De-duplicated data, same split recipe</td><td>{{ "{:,}".format(leak.n_dedup_test) }}</td><td>{{ pct(leak.acc_dedup_split) }}</td></tr>
+        </tbody>
+      </table>
+    </details>
+  </div>
+  <div class="callout">
+    <strong>Fix:</strong> drop exact duplicates <em>before</em> splitting, and judge models on several stratified folds rather than one lucky split.
+    Everything below uses {{ "{:,}".format(bench.protocol.n_rows) }} unique wines and {{ bench.protocol.n_splits }}-fold stratified CV repeated {{ bench.protocol.n_repeats }}×.
+  </div>
+</section>
+
+<section id="benchmark">
+  <h2>3 · Benchmark</h2>
+  <p class="sub">
+    {{ models | length }} models, including the two original configurations, all trained and scored on identical folds.
+    Whiskers show ±1 standard deviation across the {{ bench.protocol.n_splits * bench.protocol.n_repeats }} folds.
+  </p>
+  <div class="grid2">
+    <div class="card">
+      <h4>Accuracy</h4>
+      <p class="caption">Share of wines given exactly the right score.</p>
+      <div class="legend">
+        <span><i class="sw s1"></i>Tree ensemble</span><span><i class="sw s2"></i>Neural network</span>
+        <span><i class="sw s3"></i>Linear</span><span><i class="sw s-muted"></i>Baseline</span>
+        <span><i class="sw ref"></i>Majority baseline</span>
+      </div>
+      {{ chart.leaderboard | safe }}
+    </div>
+    <div class="card">
+      <h4>Macro F1</h4>
+      <p class="caption">Every quality level counts equally, so rare 3s, 4s and 8s matter as much as common 6s.</p>
+      <div class="legend">
+        <span><i class="sw s1"></i>Tree ensemble</span><span><i class="sw s2"></i>Neural network</span>
+        <span><i class="sw s3"></i>Linear</span><span><i class="sw s-muted"></i>Baseline</span>
+      </div>
+      {{ chart.f1 | safe }}
+    </div>
+  </div>
+  <div class="card tablewrap">
+    <h4>Full leaderboard</h4>
+    <p class="caption">Mean across folds; best in each column is bold. MAE is in quality points (lower is better). QWK = quadratic weighted kappa, which rewards near-misses on the ordinal scale.</p>
+    <table>
+      <thead><tr><th>Model</th>{% for k, label in metrics.items() %}<th>{{ label }}</th>{% endfor %}<th>Fit time</th></tr></thead>
+      <tbody>
+      {% for m in leaderboard %}
+        <tr>
+          <td>{{ m.name }}{% if m.original %}<span class="tag">original</span>{% endif %}</td>
+          {% for k in metrics %}
+            <td class="{{ 'best' if metric_best[k] == m.key else '' }}" title="± {{ '%.3f' | format(m.std[k]) }}">
+              {% if k in ['mae', 'qwk', 'macro_f1'] %}{{ "%.3f" | format(m.mean[k]) }}{% else %}{{ pct(m.mean[k]) }}{% endif %}
+            </td>
+          {% endfor %}
+          <td>{{ "%.0f" | format(m.seconds) }}s</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <details class="card"><summary>What each model is</summary>
+    <table>
+      <thead><tr><th>Model</th><th style="text-align:left">Family</th><th style="text-align:left">Configuration</th></tr></thead>
+      <tbody>{% for m in leaderboard %}<tr><td>{{ m.name }}</td><td style="text-align:left">{{ m.family }}</td><td style="text-align:left">{{ m.summary }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </details>
+</section>
+
+<section id="errors">
+  <h2>Where the models go wrong</h2>
+  <p class="sub">Pooled out-of-fold predictions. Cell colour shows the share of each true score (rows sum to 100%), and the number is the count.</p>
+  <div class="grid2">
+    <div class="card">
+      <h4>{{ best.name }} (best)</h4>
+      <p class="caption">Most errors are off by one point. The extremes (3, 4, 8, 9) get pulled toward the middle.</p>
+      {{ chart.conf[best.key] | safe }}
+    </div>
+    <div class="card">
+      <h4>Neural net (original)</h4>
+      <p class="caption">Without scaling, the network collapses toward predicting 5 or 6 and almost never names a rare class.</p>
+      {{ chart.conf['nn_original'] | safe }}
+    </div>
+  </div>
+  <div class="card tablewrap">
+    <h4>Recall by quality score</h4>
+    <p class="caption">Share of each true score that each model labels correctly.</p>
+    <table>
+      <thead><tr><th>Quality (n)</th>{% for k in order %}<th>{{ models[k].name }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for row in recall_rows %}<tr><td>{{ row.quality }} ({{ "{:,}".format(row.n) }})</td>{% for v in row["values"] %}<td>{{ pct(v, 0) }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  <div class="card">
+    <h4>What the {{ models[imp.model].name | lower }} relies on</h4>
+    <p class="caption">Permutation importance on a held-out 25% of unique wines: the drop in accuracy when one feature is shuffled.</p>
+    {{ chart.importance | safe }}
+  </div>
+</section>
+
+<section id="lessons">
+  <h2>Revisiting the original conclusions</h2>
+  <p class="sub">Rebuilding the analysis as software made it testable, and some of my original claims did not hold up.</p>
+  <div class="fixes">
+    <div class="fix">
+      <p class="was">"Scaling the features does not matter in this case."</p>
+      <p>It matters for gradient-trained models. Inputs here span three orders of magnitude, which saturates the tanh units and slows Adam. Standardising them (and early stopping) moved the same architecture from {{ pct(models.nn_original.mean.accuracy) }} to {{ pct(models.nn_scaled.mean.accuracy) }} accuracy. Tree ensembles are scale-invariant, which is part of why the random forest looked so much better.</p>
+    </div>
+    <div class="fix">
+      <p class="was">The random forest is ~64% accurate.</p>
+      <p>About {{ "%.0f" | format((leak.acc_all - leak.acc_unseen) * 100) }} points of that came from duplicated wines. On unique wines with proper CV, the same model scores {{ pct(models.rf_original.mean.accuracy) }}. That's still the right ranking, but the margin over the baseline is smaller than it looked.</p>
+    </div>
+    <div class="fix">
+      <p class="was">Accuracy may not be the right way to judge these models.</p>
+      <p>Correct, and now measured. With {{ pct(baseline_acc, 0) }} of wines in one class, the report adds macro F1 (rare classes count equally), balanced accuracy, and ordinal metrics (QWK, MAE, ±1 accuracy). Under those metrics, predicting a 5 for a 6 is a much smaller error than predicting it for a 9.</p>
+    </div>
+    <div class="fix">
+      <p class="was">The wines come from one region in Italy.</p>
+      <p>They come from one region in <em>Portugal</em>: the Minho (<em>vinho verde</em>) region, collected by the CVRVV between 2004 and 2007. The caveat still stands, since a model trained here should not be expected to transfer to other regions or grape varieties.</p>
+    </div>
+  </div>
+  <h3>Limitations and next steps</h3>
+  <ul class="takeaways">
+    <li>Scores are a median of at least three tasters, so the label noise between adjacent scores sets a hard ceiling on accuracy.</li>
+    <li>Classes 3 and 9 have {{ data.quality_counts['3'] }} and {{ data.quality_counts['9'] }} examples. A coarser target (low / medium / high) or ordinal-aware losses would be more useful in practice.</li>
+    <li>Next steps: nested CV for hyperparameter tuning, probability calibration, and a cost-sensitive metric (confusing a 4 with an 8 should cost far more than a 5 with a 6).</li>
+  </ul>
+</section>
+
+<section id="reproduce">
+  <h2>Reproduce it</h2>
+  <p class="sub">Requires <a href="https://docs.astral.sh/uv/">uv</a>. Python and all pinned dependencies are installed automatically.</p>
+<pre><code>git clone {{ repo_url }}.git
+cd wine-quality-benchmarking
+make all          # = uv run winebench all: data → experiments → docs/index.html
+make test         # unit tests, including the exact random-forest reproduction</code></pre>
+  <details class="card"><summary>Run environment for this page</summary>
+    <table>
+      <tbody>
+        <tr><td>Generated</td><td>{{ env.generated_at }}</td></tr>
+        <tr><td>Python</td><td>{{ env.python }}</td></tr>
+        <tr><td>scikit-learn / TensorFlow</td><td>{{ env.scikit_learn }} / {{ env.tensorflow }}</td></tr>
+        <tr><td>NumPy / Polars</td><td>{{ env.numpy }} / {{ env.polars }}</td></tr>
+        <tr><td>Global seed</td><td>{{ env.seed }}</td></tr>
+        <tr><td>Full pipeline runtime</td><td>{{ "%.0f" | format(env.runtime_seconds) }} s</td></tr>
+      </tbody>
+    </table>
+  </details>
+</section>
+
+</main>
+<footer>
+  <div class="wrap">
+    Built by <a href="{{ author.github }}">@{{ author.handle }}</a> · <a href="{{ repo_url }}">Source on GitHub</a> ·
+    Data: P. Cortez, A. Cerdeira, F. Almeida, T. Matos and J. Reis, "Modeling wine preferences by data mining from physicochemical properties", <em>Decision Support Systems</em> 47(4), 2009 ·
+    <a href="https://archive.ics.uci.edu/dataset/186/wine+quality">UCI Machine Learning Repository</a> (CC BY 4.0).
+    This page is generated by <code>winebench report</code> and contains no external scripts.
+  </div>
+</footer>
+</body>
+</html>
